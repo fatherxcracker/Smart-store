@@ -129,7 +129,15 @@ def page():
 
 @sensors_bp.get("/api/latest")
 def api_latest():
-    return jsonify(latest())
+    from .minew_msp01 import status
+    return jsonify({**latest(), "link": status()})
+
+
+@sensors_bp.get("/api/status")
+def api_status():
+    """How the readings are arriving (Bluetooth scan, simulator, MQTT or API)."""
+    from .minew_msp01 import status
+    return jsonify(status())
 
 
 @sensors_bp.get("/api/history")
@@ -159,8 +167,10 @@ def init_sensors(app, start_background=True):
     app.register_blueprint(sensors_bp)
     if not start_background:
         return
-    from .minew_msp01 import start_ble_scanner, start_simulator
-    if os.environ.get("MSP01_SIMULATE") == "1":
-        start_simulator(app, record_reading)
+    from .minew_msp01 import STATE, start_ble_scanner, start_simulator
     if os.environ.get("MSP01_BLE") == "1":
         start_ble_scanner(app, record_reading, os.environ.get("MINEW_DEVICE_ADDRESS", ""))
+    if os.environ.get("MSP01_SIMULATE") == "1":
+        start_simulator(app, record_reading)
+    if STATE["mode"] == "off" and os.environ.get("MSP01_MQTT_TOPIC", "MSP01"):
+        STATE["mode"] = "mqtt-or-api"

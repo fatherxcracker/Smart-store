@@ -124,8 +124,8 @@ Too warm. If the browser cannot reach the app, fridge badges show **Connection
 lost** instead of continuing to show Normal. This applies to both Store overview
 and Fridges & fan; it does not change fan controls or the temperature-alert flow.
 
-1. A DHT11 reading above the fridge's limit creates an alert and sends an email (subject ends with `[ref:...]`). At most one email per fridge every `ALERT_COOLDOWN_SECONDS`.
-2. **Reply YES** to the email: the Pi reads the Gmail inbox (IMAP, every `IMAP_POLL_SECONDS`) and turns the fan on. **Reply NO**: nothing happens. Only the address in `ALERT_RECIPIENT_EMAIL` can answer, and each alert can be answered once. Approvals expire after 15 minutes (`ALERT_TOKEN_TTL_SECONDS=900`); expired replies and links cannot operate the fan, including alerts created before this update.
+1. A DHT11 reading above the fridge's limit creates an alert and emails **the administrator who is signed in** (every admin who used the store in the last `ALERT_ACTIVE_ADMIN_MINUTES`, default 30). If nobody is signed in it goes to the admin who used it last, and failing that to `ALERT_RECIPIENT_EMAIL`. Fridges & fan shows the address the next alert will go to. Give your admin account a real address: a seeded one such as `admin@smartstore.local` cannot receive mail, so it is skipped. Subject ends with `[ref:...]`, and at most one email per fridge every `ALERT_COOLDOWN_SECONDS`.
+2. **Reply YES** to the email: the Pi reads the Gmail inbox (IMAP, every `IMAP_POLL_SECONDS`) and turns the fan on. **Reply NO**: nothing happens. Any administrator of the store may answer (not only the address it was sent to), and each alert can be answered once. Approvals expire after 15 minutes (`ALERT_TOKEN_TTL_SECONDS=900`); expired replies and links cannot operate the fan, including alerts created before this update.
 3. The email also contains backup YES/NO links (`PUBLIC_BASE_URL`, must be reachable from your phone). Opening a link shows a confirmation page; press its confirmation button to submit your choice. Link previews and email scanners cannot activate the fan by opening the link. NO declines that request and leaves the fan's current setting unchanged. Already answered links report that outcome without operating the fan again.
 4. Temperature limits, the fan switch and the PWM speed slider are on **Fridges & fan**. All events also appear in the store's notification log.
 
@@ -140,12 +140,14 @@ the commanded state, not a measurement of whether the fan is physically spinning
 
 1. Configure the sensor with the **BeaconSET+** app so it advertises temperature, humidity, illuminance and motion. The reelyActive guide describes the steps: https://reelyactive.github.io/diy/minew-msp01-config/
 2. Get its readings into the app in any one of these ways:
-   - **Bluetooth on the Pi**: `MSP01_BLE=1` (optionally `MINEW_DEVICE_ADDRESS=AA:BB:...`). `sensors/minew_msp01.py` decodes Minew's service data. It decodes **battery, temperature and humidity** of the Minew info frame; **check it against your own sensor** (for example with the nRF Connect phone app) before relying on it. Light and motion are not decoded from raw frames yet.
+   - **Bluetooth on the Pi**: `MSP01_BLE=1` (optionally `MINEW_DEVICE_ADDRESS=AA:BB:...`). `sensors/minew_msp01.py` decodes Minew's service data. The MSP01 rotates through one-value frames, so each advertisement carries some of the fields and the page keeps the newest of each: battery in every frame, temperature and humidity (frame 0x01), motion (0x11) and light (0x19, a raw photoresistor reading rather than calibrated lux). **Check it against your own sensor** (for example with the nRF Connect phone app) before relying on it.
    - **MQTT**: publish JSON such as `{"temperature":21.5,"humidity":44,"light":320,"motion":1,"battery":90}` to topic `MSP01`.
    - **HTTP**: `POST /sensors/api/ingest` with the same JSON and header `X-Sensor-Token: <SENSOR_INGEST_TOKEN>` (for a gateway or reelyActive pipeline).
 3. No sensor at hand: `MSP01_SIMULATE=1` produces believable values so the widgets can be demonstrated. The page then shows the source of each reading as `simulator` in the database (`sensor_readings.source`).
 
-A sensor with no reading for `SENSOR_STALE_SECONDS` is shown as **Offline (stale)**, never as a live value.
+A sensor with no reading for `SENSOR_STALE_SECONDS` is shown as **Offline (stale)**, never as a live value. The MSP01 page also says how the readings are arriving and, for Bluetooth, when the last advertisement was heard.
+
+BlueZ sometimes stops delivering advertisements without reporting an error, which used to leave the sensor offline until the app was restarted. The scan now reopens itself after `MSP01_BLE_RESTART_SECONDS` (default 60) of silence, retries adapter errors with a growing delay, and says on the page which of these is happening: no advertisement yet, another Minew sensor advertising but not the one in `MINEW_DEVICE_ADDRESS`, or a Bluetooth error.
 
 ## Demo script (about 10 minutes)
 

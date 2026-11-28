@@ -36,5 +36,6 @@
 </div></section>
 <section class="panel"{% if selected_view != 'alerts' %} data-off-screen-page{% endif %}><h2>Alerts and notifications</h2>
 <p class="note">Two DHT11 sensors (ESP32 → Mosquitto) watch the refrigerators. Above the limit, an email asks whether to turn on the fan: reply <strong>YES</strong> and the fan starts; reply NO and nothing happens.</p>
+<p class="note">The alert goes to the administrator signed in right now: <strong id="alertRecipient">checking…</strong></p>
 <ul class="plain" id="notifications"><li>No active alerts.</li></ul></section>
 {% endblock %}

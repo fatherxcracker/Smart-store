@@ -3,7 +3,9 @@
     var body = document.body, shell = body && body.dataset.shell;
     var names = { dashboard: "overview", inventory: "inventory-report", sales: "sales", customers: "customers", monitoring: "fridges", sensors: "sensor", notifications: "notifications" };
     if (shell && window.self === window.top && names[body.dataset.section] && location.search.indexOf("standalone") < 0) {
-        location.replace(shell + "#" + names[body.dataset.section]);
+        // Keep any filters from the address bar: the dashboard opens this exact page.
+        var open = location.search ? "?open=" + encodeURIComponent(location.pathname + location.search) : "";
+        location.replace(shell + open + "#" + names[body.dataset.section]);
     }
 })();
 "use strict";

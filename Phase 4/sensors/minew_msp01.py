@@ -18,6 +18,7 @@ import math
 import os
 import random
 import threading
+import time
 
 MINEW_SERVICE_UUID = "0000ffe1-0000-1000-8000-00805f9b34fb"
 FRAME_TYPE = 0xA1  # every Minew sensor frame starts with 0xA1
@@ -62,21 +63,86 @@ def decode_service_data(data: bytes):
     return result
 
 
+# What the Bluetooth scan is doing right now, so the sensor page can explain a
+# gap instead of only showing "Offline". Updated by the scanner thread.
+STATE = {
+    "mode": "off",             # off | ble | simulator | mqtt-or-api
+    "scanning": False,
+    "last_advert": None,       # monotonic time of the last MSP01 advertisement
+    "last_any_advert": None,   # ... of the last advertisement from any Minew sensor
+    "adverts": 0,
+    "restarts": 0,
+    "error": "",
+    "address_filter": "",
+}
+
+
+def status():
+    """What the Bluetooth scan is doing: a state the page can translate, the
+    numbers behind it, and an English sentence for anything that cannot."""
+    now = time.monotonic()
+    since = None if STATE["last_advert"] is None else int(now - STATE["last_advert"])
+    since_any = None if STATE["last_any_advert"] is None else int(now - STATE["last_any_advert"])
+    if STATE["mode"] == "ble":
+        if STATE["error"]:
+            state = "error"
+            text = f"Bluetooth error: {STATE['error']}"
+        elif since is None and since_any is not None:
+            state = "filtered"
+            text = ("Another Minew sensor is advertising, but none matches "
+                    f"MINEW_DEVICE_ADDRESS ({STATE['address_filter']}).")
+        elif since is None:
+            state = "waiting"
+            text = "Scanning - no advertisement received yet. Check that the sensor is powered and in range."
+        elif since <= 60:
+            state = "ok"
+            text = f"Scanning - last advertisement {since} s ago."
+        else:
+            state = "quiet"
+            text = f"Scanning - no advertisement for {since} s; the scan restarts automatically."
+    elif STATE["mode"] == "simulator":
+        state = "simulator"
+        text = "Simulated readings (MSP01_SIMULATE=1). No Bluetooth sensor is being read."
+    elif STATE["mode"] == "off":
+        state = "off"
+        text = "Bluetooth scanning is off (MSP01_BLE=0). Readings can still arrive over MQTT or the ingest API."
+    else:
+        state = "mqtt-or-api"
+        text = "Readings arrive over MQTT or the ingest API."
+    return {**{k: v for k, v in STATE.items() if k not in ("last_advert", "last_any_advert")},
+            "state": state, "seconds_since_advert": since, "seconds_since_any_advert": since_any,
+            "message": text}
+
+
 def start_ble_scanner(app, record, address=""):
-    """Background thread: listen for MSP01 advertisements with bleak."""
+    """Background thread: listen for MSP01 advertisements with bleak.
+
+    BlueZ can stop delivering advertisements without raising anything (the
+    adapter's discovery session dies quietly, bluetoothd restarts, the Pi's
+    Wi-Fi/BT chip gets busy). That is why the sensor used to "go offline" and
+    stay offline until the app was restarted. A watchdog now restarts the scan
+    whenever nothing has been heard for MSP01_BLE_RESTART_SECONDS.
+    """
     try:
         from bleak import BleakScanner
     except ImportError:
+        STATE.update(mode="ble", error="the 'bleak' package is not installed (pip install bleak)")
         print("[ble] 'bleak' is not installed - run: pip install bleak  (BLE scanning is off)")
         return None
     wanted = address.strip().lower()
+    quiet_limit = max(15, int(os.environ.get("MSP01_BLE_RESTART_SECONDS", "60")))
+    STATE.update(mode="ble", address_filter=wanted or "any MSP01", error="")
 
     def on_advert(device, advert):
-        if wanted and device.address.lower() != wanted:
-            return
         data = (advert.service_data or {}).get(MINEW_SERVICE_UUID)
         if not data:
             return
+        STATE["last_any_advert"] = time.monotonic()
+        if wanted and device.address.lower() != wanted:
+            return
+        STATE["last_advert"] = time.monotonic()
+        STATE["adverts"] += 1
+        STATE["error"] = ""
         fields = decode_service_data(bytes(data))
         if len(fields) > 1:
             with app.app_context():
@@ -86,24 +152,42 @@ def start_ble_scanner(app, record, address=""):
                     print(f"[ble] Ignored reading: {error}")
 
     async def scan_forever():
+        backoff = 5
         while True:
             try:
                 async with BleakScanner(on_advert):
+                    STATE["scanning"] = True
+                    STATE["error"] = ""
+                    backoff = 5
+                    started = time.monotonic()
                     while True:
-                        await asyncio.sleep(3600)
+                        await asyncio.sleep(5)
+                        heard = STATE["last_advert"] or started
+                        if time.monotonic() - heard > quiet_limit:
+                            STATE["restarts"] += 1
+                            print(f"[ble] No MSP01 advertisement for {quiet_limit} s - restarting the scan "
+                                  f"(restart #{STATE['restarts']})")
+                            break  # leaving the "async with" stops and reopens the scanner
             except Exception as error:
-                print(f"[ble] Scanner stopped ({error}); retrying in 15 s")
-                await asyncio.sleep(15)
+                STATE["error"] = str(error)
+                print(f"[ble] Scanner stopped ({error}); retrying in {backoff} s")
+                await asyncio.sleep(backoff)
+                backoff = min(backoff * 2, 30)
+            finally:
+                STATE["scanning"] = False
 
     thread = threading.Thread(target=lambda: asyncio.run(scan_forever()), daemon=True, name="msp01-ble")
     thread.start()
-    print("[ble] Listening for Minew MSP01 advertisements")
+    print(f"[ble] Listening for Minew MSP01 advertisements ({STATE['address_filter']}); "
+          f"the scan restarts after {quiet_limit} s of silence")
     return thread
 
 
 def start_simulator(app, record, every=5, stop_event=None):
     """Simulate MSP01 readings until the optional stop event is set."""
     stop_event = stop_event if stop_event is not None else threading.Event()
+    if STATE["mode"] == "off":
+        STATE["mode"] = "simulator"
 
     def run():
         t = 0

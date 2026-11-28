@@ -111,7 +111,10 @@ def filtered_report(kind, title, active):
                 raise ValueError("Choose a valid ranking size.")
             if limit < 1 or limit > 50:
                 raise ValueError("Choose between 1 and 50 ranked products.")
-            data = sales.generate(conn, period, limit)
+            category = request.args.get("category", "").strip() or None
+            if category and category not in db.CATEGORIES:
+                raise ValueError("Choose a category from the list.")
+            data = sales.generate(conn, period, limit, category)
         elif kind == "customers":
             limit = None
             data = customers.generate(conn, period)

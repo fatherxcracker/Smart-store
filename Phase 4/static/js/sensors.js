@@ -7,8 +7,52 @@ async function loadSensor() {
         const data = await response.json();
         renderSensor(data, "s");
         setText("motion-count", data.motion ? data.motion_last_24h : "--");
+        showLink(data.link);
     } catch (error) { console.error("Sensor:", error); }
 }
+
+// Say how the readings are arriving (Bluetooth scan, simulator, MQTT or API), so a
+// gap shows its reason instead of only "Offline".
+let lastLink = null;
+
+function linkSentence(link) {
+    const fr = document.documentElement.lang === "fr";
+    const seconds = link.seconds_since_advert;
+    const texts = {
+        error: () => fr ? `Erreur Bluetooth : ${link.error}` : `Bluetooth error: ${link.error}`,
+        filtered: () => fr
+            ? `Un autre capteur Minew émet, mais aucun ne correspond à MINEW_DEVICE_ADDRESS (${link.address_filter}).`
+            : `Another Minew sensor is advertising, but none matches MINEW_DEVICE_ADDRESS (${link.address_filter}).`,
+        waiting: () => fr
+            ? "Balayage en cours - aucune émission reçue. Vérifiez que le capteur est allumé et à portée."
+            : "Scanning - no advertisement received yet. Check that the sensor is powered and in range.",
+        ok: () => fr ? `Balayage en cours - dernière émission il y a ${seconds} s.`
+                     : `Scanning - last advertisement ${seconds} s ago.`,
+        quiet: () => fr ? `Balayage en cours - aucune émission depuis ${seconds} s ; le balayage redémarre tout seul.`
+                        : `Scanning - no advertisement for ${seconds} s; the scan restarts automatically.`,
+        simulator: () => fr ? "Relevés simulés (MSP01_SIMULATE=1). Aucun capteur Bluetooth n'est lu."
+                            : "Simulated readings (MSP01_SIMULATE=1). No Bluetooth sensor is being read.",
+        off: () => fr ? "Le balayage Bluetooth est désactivé (MSP01_BLE=0). Les relevés peuvent arriver par MQTT ou par l'API."
+                      : "Bluetooth scanning is off (MSP01_BLE=0). Readings can still arrive over MQTT or the ingest API.",
+        "mqtt-or-api": () => fr ? "Les relevés arrivent par MQTT ou par l'API." : "Readings arrive over MQTT or the ingest API.",
+    };
+    return (texts[link.state] || (() => link.message || ""))();
+}
+
+function showLink(link) {
+    if (link) lastLink = link;
+    if (!lastLink) return;
+    const fr = document.documentElement.lang === "fr";
+    const labels = fr
+        ? { ble: "Balayage Bluetooth", simulator: "Simulateur", "mqtt-or-api": "MQTT / API", off: "Bluetooth désactivé" }
+        : { ble: "Bluetooth scan", simulator: "Simulator", "mqtt-or-api": "MQTT / API", off: "Bluetooth off" };
+    setText("s-link", labels[lastLink.mode] || "");
+    setText("s-link-note", linkSentence(lastLink));
+    const note = document.getElementById("s-link-note");
+    if (note) note.className = lastLink.error || lastLink.seconds_since_advert > 60 ? "note warn" : "note";
+}
+
+document.addEventListener("smartstore-language", () => showLink());
 
 // The sensor reports about once a second, so hours of history are thousands of
 // points (the chart looked like a barcode). Average them into ~60 time buckets.

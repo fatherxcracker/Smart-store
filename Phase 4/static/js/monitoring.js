@@ -112,3 +112,20 @@ setInterval(refreshReadings, 3000);
 setInterval(loadFan, 3000);
 setInterval(refreshNotifications, 4000);
 setInterval(refreshHistory, 30000);
+
+// Show which administrator the next temperature alert will be emailed to.
+(function () {
+    var box = document.getElementById("alertRecipient");
+    if (!box) return;
+    function show() {
+        fetch("/monitoring/api/alert-recipient", { credentials: "same-origin" })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (data) {
+                if (!data) return;
+                box.textContent = data.to || "nobody (set ALERT_RECIPIENT_EMAIL in .env)";
+                box.title = data.signed_in ? "" : "No administrator is signed in: the address from .env is used.";
+            }).catch(function () {});
+    }
+    show();
+    setInterval(show, 30000);
+})();

@@ -40,6 +40,19 @@ def _env(name, default=""):
     return os.environ.get(name, default)
 
 
+# Seeded or test accounts (admin@smartstore.local) have no mailbox, so an alert
+# sent there is lost. Only addresses a mail server can actually deliver to count.
+UNROUTABLE = (".local", ".localhost", ".invalid", ".test", ".example", "localhost")
+
+
+def deliverable(address):
+    address = (address or "").strip().lower()
+    if "@" not in address or address.startswith("@") or address.endswith("@"):
+        return False
+    domain = address.rsplit("@", 1)[1]
+    return "." in domain and not domain.endswith(UNROUTABLE)
+
+
 class Monitor:
     """State and background work for one application."""
 
@@ -54,7 +67,8 @@ class Monitor:
         self.mqtt_connected = False
         self.threads = []
         self.stop = threading.Event()
-        self.active_admin = None  # (email, monotonic time) of the admin who last used the store
+        self.active_admins = {}   # email -> monotonic time of that admin's last request
+        self.last_admin = None    # the admin who used the store most recently, however long ago
 
     # ---------------------------------------------------------------- settings
     @property
@@ -75,16 +89,48 @@ class Monitor:
 
     def note_admin_activity(self, email):
         """Called on every request from a logged-in admin."""
-        if email:
-            self.active_admin = (email.strip().lower(), time.monotonic())
+        email = (email or "").strip().lower()
+        if deliverable(email):
+            self.active_admins[email] = time.monotonic()
+            self.last_admin = email
+
+    def alert_recipients(self):
+        """Who gets this alert: every admin signed in and using the store in the last
+        ALERT_ACTIVE_ADMIN_MINUTES (default 30). If nobody is around, the admin who
+        used it most recently, and failing that ALERT_RECIPIENT_EMAIL from .env.
+
+        Addresses no mail server can reach (the seeded admin@smartstore.local, say)
+        are skipped, so a demo account never swallows the alert."""
+        minutes = float(_env("ALERT_ACTIVE_ADMIN_MINUTES", "30"))
+        cutoff = time.monotonic() - minutes * 60
+        signed_in = sorted(email for email, seen in self.active_admins.items() if seen >= cutoff)
+        fallback = _env("ALERT_RECIPIENT_EMAIL") or _env("SMTP_EMAIL")
+        return signed_in or [e for e in (self.last_admin, fallback) if e][:1]
 
     def alert_recipient(self):
-        """The admin who is logged in and used the store in the last
-        ALERT_ACTIVE_ADMIN_MINUTES (default 30); otherwise ALERT_RECIPIENT_EMAIL from .env."""
-        minutes = float(_env("ALERT_ACTIVE_ADMIN_MINUTES", "30"))
-        if self.active_admin and time.monotonic() - self.active_admin[1] <= minutes * 60:
-            return self.active_admin[0]
-        return _env("ALERT_RECIPIENT_EMAIL") or _env("SMTP_EMAIL")
+        """The recipients as one To: line (several admins can be signed in at once)."""
+        return ", ".join(self.alert_recipients())
+
+    def may_answer(self, token, sender):
+        """True if this email address is allowed to answer this alert: the admin(s)
+        it was sent to, or any other administrator of the store."""
+        sender = (sender or "").strip().lower()
+        if not sender:
+            return False
+        if sender in self.recipients_of(token):
+            return True
+        try:
+            with self.app.app_context():
+                conn = db.get_connection()
+                try:
+                    row = conn.execute("SELECT 1 FROM customers WHERE lower(email) = ? AND is_admin = 1",
+                                       (sender,)).fetchone()
+                finally:
+                    conn.close()
+            return row is not None
+        except Exception as error:
+            print(f"[imap] Could not check whether {sender} is an admin: {error}")
+            return False
 
     def smtp(self):
         return {
@@ -155,6 +201,10 @@ class Monitor:
         """True while the alert can still be answered (not answered, not expired)."""
         alert = self.get_alert(token)
         return bool(alert) and alert["status"] == "pending"
+
+    def recipients_of(self, token):
+        """Every address this alert was emailed to, lowercase."""
+        return [part.strip().lower() for part in (self.recipient_of(token) or "").split(",") if part.strip()]
 
     def recipient_of(self, token):
         """Email address an alert was sent to (older alerts: the .env address)."""
@@ -271,12 +321,15 @@ class Monitor:
                 recipient = self.alert_recipient()
                 token = self.create_alert(fridge_id, temperature, recipient)
                 sent = self.send_alert_email(fridge_id, temperature, token, recipient)
-                tail = "Email sent - waiting for a response." if sent else "The alert email could not be sent (check .env SMTP settings)."
+                tail = (f"Email sent to {recipient} - waiting for a YES or NO reply." if sent
+                        else "The alert email could not be sent (check .env SMTP settings).")
                 self.add_notification(
                     fridge_id,
                     f"Temperature alert: Refrigerator {fridge_id} is {temperature:.1f}C (threshold {threshold:.1f}C). {tail}",
                     "warning",
-                    f"Alerte de température : le réfrigérateur {fridge_id} est à {temperature:.1f}C (seuil {threshold:.1f}C).")
+                    f"Alerte de température : le réfrigérateur {fridge_id} est à {temperature:.1f}C (seuil {threshold:.1f}C). "
+                    + (f"Courriel envoyé à {recipient} - en attente d'une réponse OUI ou NON."
+                       if sent else "Le courriel d'alerte n'a pas pu être envoyé (vérifiez les réglages SMTP dans .env)."))
 
     # ----------------------------------------------------------------------- fan
     def fan_payload(self):
@@ -373,8 +426,9 @@ class Monitor:
                 match = REF_PATTERN.search(subject)
                 if not match or not self.is_pending(match.group(1)):
                     continue
-                if parseaddr(message.get("From", ""))[1].lower() != self.recipient_of(match.group(1)):
-                    continue  # only the person the alert was sent to may answer
+                sender = parseaddr(message.get("From", ""))[1]
+                if not self.may_answer(match.group(1), sender):
+                    continue  # only an administrator of the store may answer
                 answer = self.parse_reply_answer(self.plain_text(message))
                 if answer is None:
                     continue
@@ -578,6 +632,15 @@ def readings_payload():
 @monitoring_bp.get("/api/readings")
 def api_readings():
     return jsonify(readings_payload())
+
+
+@monitoring_bp.get("/api/alert-recipient")
+def api_alert_recipient():
+    """Who the next temperature alert will be emailed to."""
+    m = monitor()
+    recipients = m.alert_recipients()
+    signed_in = bool(m.active_admins)
+    return jsonify(recipients=recipients, to=", ".join(recipients), signed_in=signed_in)
 
 
 @monitoring_bp.get("/api/thresholds")

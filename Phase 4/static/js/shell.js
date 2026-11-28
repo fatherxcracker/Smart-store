@@ -9,14 +9,24 @@
         return links.filter(function (a) { return a.dataset.section === name; })[0] ||
             document.querySelector(".side a[data-section]");
     }
+    // A report URL opened directly (with its filters) is passed here as ?open=...
+    var requested = new URLSearchParams(location.search).get("open");
+    function wanted(link) {
+        if (requested) {
+            var asked = new URL(requested, location.href);
+            if (asked.pathname === new URL(link.dataset.src, location.href).pathname) return asked.href;
+        }
+        return new URL(link.dataset.src, location.href).href;
+    }
     function show() {
         var link = current();
         links.forEach(function (a) { if (a === link) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
-        var target = new URL(link.dataset.src, location.href).href;
+        var target = wanted(link);
         if (frame.getAttribute("data-path") !== target) {
             frame.setAttribute("data-path", target);
-            frame.src = link.dataset.src;
+            frame.src = target;
         }
+        requested = null;  // only for the first load
         document.documentElement.setAttribute("data-en-title", link.dataset.englishTitle + " | Smart Store");
         document.title = window.t(link.dataset.englishTitle) + " | Smart Store";
     }

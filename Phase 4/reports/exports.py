@@ -115,11 +115,15 @@ def inventory_export(fmt, data, report_time, language="en"):
 
 
 def sales_export(fmt, data, period, table, language="en"):
+    category = data.get("category")
     name = f"sales-{period.start}-to-{period.end}"
+    if category:
+        name = f"sales-{category.lower().replace(' ', '-').replace('&', 'and')}-{period.start}-to-{period.end}"
     products_header = ["Product", "Product ID", "Category", "Sold quantity", "Sales before discounts", "Period"]
     products = ([p["name"], p["id"], _category(p["category"], language), p["units"], Decimal(f"{p['gross']:.2f}"),
                  f"{period.start} {_label('to', language)} {period.end}"] for p in data["products"])
-    daily_header = ["Date", "Orders", "Total paid"]
+    daily_header = (["Date", "Receipts with this category", f"{category} item sales"] if category
+                    else ["Date", "Orders", "Total paid"])
     daily = ([d["date"], d["orders"], Decimal(f"{d['total']:.2f}")] for d in data["daily"])
     if fmt == "xlsx":
         return _xlsx_response(name, [("Products", products_header, products), ("Daily sales", daily_header, daily)], language)
