@@ -73,6 +73,8 @@ body.customer-account:has(.ss-side:not([hidden])) #account-nav { display:none; }
     .customer-account:not(:has(.ss-side:not([hidden]))) .ss-top:has(#account-nav:not([hidden])) { flex-wrap:wrap; height:110px; padding-block:8px; }
     .customer-account #account-nav { order:1; flex-basis:100%; overflow-x:auto; }
     body.customer-account.ss-layout:not(:has(.ss-side:not([hidden]))):has(#account-nav:not([hidden])) { padding-top:110px; }
+    /* The taller 110px top bar: keep the footer at the bottom without a scrollbar */
+    html:not(.embedded) body.customer-account.ss-layout:not(:has(.ss-side:not([hidden]))):has(#account-nav:not([hidden])) .app { min-height: calc(100dvh - 110px) !important; }
 }
 @media (max-width:900px) {
     .hero-grid { grid-template-columns:1fr; }
@@ -80,8 +82,14 @@ body.customer-account:has(.ss-side:not([hidden])) #account-nav { display:none; }
 }
 
 @media screen {
+    /* Fill the screen below the fixed 64px top bar so the footer sits at the
+       bottom of the window (min-height 0 left it floating halfway up) */
     .customer-account .app:has(:is(#login-page, #register-page, #dashboard-page, #history-page, #profile-page):not([hidden])) {
-        min-height: 0;
+        min-height: calc(100dvh - 64px);
+    }
+
+    html.embedded .customer-account .app:has(:is(#login-page, #register-page, #dashboard-page, #history-page, #profile-page):not([hidden])) {
+        min-height: 100dvh;
     }
 
     body.customer-account #dashboard-page .customer-content,

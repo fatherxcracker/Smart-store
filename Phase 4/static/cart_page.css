@@ -404,8 +404,14 @@
 .cart-inline-2 { width: 100% }
 
 @media screen {
+    /* Fill the screen below the fixed 64px top bar so the footer sits at the
+       bottom of the window (min-height 0 left it floating halfway up) */
     .app:has(.checkout-main) {
-        min-height: 0;
+        min-height: calc(100dvh - 64px);
+    }
+
+    html.embedded .app:has(.checkout-main) {
+        min-height: 100dvh;
     }
 
     body .app main.screen-fit.checkout-main {
