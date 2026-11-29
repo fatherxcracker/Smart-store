@@ -189,3 +189,12 @@ html.embedded .purchase-report .report-actions,html.embedded .purchase-report .c
     .screen-fit .sensor-history-grid > .panel { padding: 8px; }
     .sensor-history-grid th, .sensor-history-grid td { overflow-wrap: anywhere; }
 }
+
+/* MSP01 alert limits: one row per reading */
+.sensor-limits{display:block}
+.limit-row{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.limit-row:last-child{border-bottom:0}
+.limit-name{min-width:170px;font-weight:600}
+.limit-row .inline{display:flex;align-items:center;gap:8px}
+.limit-row input[type=number]{width:110px}
+.limit-row .unit{color:var(--muted);font-size:.85rem}

@@ -44,6 +44,12 @@ def _env(name, default=""):
 # sent there is lost. Only addresses a mail server can actually deliver to count.
 UNROUTABLE = (".local", ".localhost", ".invalid", ".test", ".example", "localhost")
 
+# The MSP01 readings that can have an alert limit, and how to say them.
+SENSOR_UNITS = {"temperature": "C", "humidity": "%", "light": " lux"}
+SENSOR_FR = {"temperature": "température", "humidity": "humidité", "light": "intensité lumineuse"}
+# A fan answers heat and damp air; darkness is only worth a notice.
+SENSOR_ASKS_FAN = ("temperature", "humidity")
+
 
 def deliverable(address):
     address = (address or "").strip().lower()
@@ -67,6 +73,7 @@ class Monitor:
         self.mqtt_connected = False
         self.threads = []
         self.stop = threading.Event()
+        self.sensor_notices = {}  # MSP01 reading -> monotonic time of the last notice email
         self.active_admins = {}   # email -> monotonic time of that admin's last request
         self.last_admin = None    # the admin who used the store most recently, however long ago
 
@@ -173,12 +180,14 @@ class Monitor:
         finally:
             conn.close()
 
-    def recent_alert(self, fridge_id):
-        """Cooldown: don't email again for the same fridge too soon."""
+    def recent_alert(self, fridge_id, source="fridge", reading="temperature"):
+        """Cooldown: don't email again about the same thing too soon."""
         conn = db.get_connection()
         try:
-            row = conn.execute("SELECT created_at FROM fridge_alerts WHERE fridge_id = ? ORDER BY id DESC LIMIT 1",
-                               (fridge_id,)).fetchone()
+            row = conn.execute("""SELECT created_at FROM fridge_alerts
+                                  WHERE fridge_id = ? AND source = ? AND reading = ?
+                                  ORDER BY id DESC LIMIT 1""",
+                               (fridge_id, source, reading)).fetchone()
         finally:
             conn.close()
         if not row:
@@ -186,12 +195,14 @@ class Monitor:
         created = datetime.fromisoformat(row["created_at"]).replace(tzinfo=timezone.utc)
         return (datetime.now(timezone.utc) - created).total_seconds() < self.cooldown
 
-    def create_alert(self, fridge_id, temperature, recipient=None):
+    def create_alert(self, fridge_id, temperature, recipient=None, source="fridge", reading="temperature"):
+        """One pending alert. fridge_id 0 with source 'sensor' is the MSP01 sensor."""
         token = secrets.token_urlsafe(16)
         conn = db.get_connection()
         try:
-            conn.execute("INSERT INTO fridge_alerts (fridge_id, temperature, token, recipient) VALUES (?, ?, ?, ?)",
-                         (fridge_id, temperature, token, recipient))
+            conn.execute("""INSERT INTO fridge_alerts (fridge_id, source, reading, temperature, token, recipient)
+                            VALUES (?, ?, ?, ?, ?, ?)""",
+                         (fridge_id, source, reading, temperature, token, recipient))
             conn.commit()
         finally:
             conn.close()
@@ -231,6 +242,17 @@ class Monitor:
         if alert["status"] == "pending" and expired:
             alert["status"] = "expired"
         return alert
+
+    @staticmethod
+    def alert_label(alert):
+        """What an alert is about: "Refrigerator 1" or "MSP01 sensor humidity"."""
+        if not alert:
+            return {"en": "", "fr": "", "unit": "C"}
+        reading = alert.get("reading") or "temperature"
+        if alert.get("source") == "sensor":
+            return {"en": f"MSP01 sensor {reading}", "fr": f"capteur MSP01 ({SENSOR_FR[reading]})",
+                    "unit": SENSOR_UNITS.get(reading, "")}
+        return {"en": f"Refrigerator {alert['fridge_id']}", "fr": f"réfrigérateur {alert['fridge_id']}", "unit": "C"}
 
     def get_alert(self, token):
         conn = db.get_connection()
@@ -274,27 +296,16 @@ class Monitor:
             conn.close()
 
     # --------------------------------------------------------------------- email
-    def send_alert_email(self, fridge_id, temperature, token, recipient=None):
+    def deliver(self, subject, body, recipient=None, about=""):
+        """Send one alert email. False when .env has no mailbox or the send fails."""
         cfg = self.smtp()
         if recipient:
             cfg["to"] = recipient
         if not cfg["user"] or not cfg["password"] or not cfg["to"]:
             print("[email] SMTP_EMAIL / SMTP_APP_PASSWORD / ALERT_RECIPIENT_EMAIL not set in .env - skipping send.")
             return False
-        yes = f"{cfg['base']}/monitoring/alert/confirm?token={token}&action=yes"
-        no = f"{cfg['base']}/monitoring/alert/confirm?token={token}&action=no"
-        mode_note = ("Simulation mode: fan commands do not control a physical fan.\n"
-                     if motor_control.HARDWARE_MODE == "mock" else "")
-        body = (f"The current temperature is {temperature:.1f}C in Refrigerator {fridge_id} "
-                f"(above the configured threshold). Would you like to turn on the fan?\n\n"
-                f"Reply to this email with YES (in ALL CAPS) to turn on the fan, or NO (in ALL CAPS) to leave it off.\n"
-                f"Write only YES or NO on the first line of your reply.\n\n"
-                f"Approval expires {self.alert_ttl_seconds / 60:g} minutes after this alert was created.\n"
-                f"{mode_note}"
-                f"Backup links open a confirmation page; opening a link does not operate the fan.\n"
-                f"YES {yes}\nNO {no}\n")
         msg = MIMEText(body)
-        msg["Subject"] = f"Smart Store Alert: Refrigerator {fridge_id} temperature is {temperature:.1f}C [ref:{token}]"
+        msg["Subject"] = subject
         msg["From"] = cfg["user"]
         msg["To"] = cfg["to"]
         try:
@@ -302,11 +313,47 @@ class Monitor:
                 server.starttls()
                 server.login(cfg["user"], cfg["password"])
                 server.send_message(msg)
-            print(f"[email] Alert sent to {cfg['to']} for fridge {fridge_id} ({temperature:.1f}C)")
+            print(f"[email] Alert sent to {cfg['to']}{(' for ' + about) if about else ''}")
             return True
         except Exception as error:
             print(f"[email] Failed to send alert: {error}")
             return False
+
+    def fan_question_body(self, opening, token):
+        """The YES / NO email: identical wording for a fridge and for the sensor."""
+        base = self.smtp()["base"]
+        yes = f"{base}/monitoring/alert/confirm?token={token}&action=yes"
+        no = f"{base}/monitoring/alert/confirm?token={token}&action=no"
+        mode_note = ("Simulation mode: fan commands do not control a physical fan.\n"
+                     if motor_control.HARDWARE_MODE == "mock" else "")
+        return (f"{opening} Would you like to turn on the fan?\n\n"
+                f"Reply to this email with YES (in ALL CAPS) to turn on the fan, or NO (in ALL CAPS) to leave it off.\n"
+                f"Write only YES or NO on the first line of your reply.\n\n"
+                f"Approval expires {self.alert_ttl_seconds / 60:g} minutes after this alert was created.\n"
+                f"{mode_note}"
+                f"Backup links open a confirmation page; opening a link does not operate the fan.\n"
+                f"YES {yes}\nNO {no}\n")
+
+    def send_alert_email(self, fridge_id, temperature, token, recipient=None):
+        opening = (f"The current temperature is {temperature:.1f}C in Refrigerator {fridge_id} "
+                   f"(above the configured threshold).")
+        return self.deliver(
+            f"Smart Store Alert: Refrigerator {fridge_id} temperature is {temperature:.1f}C [ref:{token}]",
+            self.fan_question_body(opening, token), recipient,
+            about=f"fridge {fridge_id} ({temperature:.1f}C)")
+
+    def send_sensor_alert_email(self, reading, value, limit, direction, token=None, recipient=None):
+        """The MSP01 counterpart. Temperature and humidity ask about the fan (token
+        given); light is a notice with nothing to answer."""
+        unit = SENSOR_UNITS[reading]
+        side = "above" if direction == "above" else "below"
+        state = f"The store {reading} is {value:.1f}{unit}, {side} the limit of {limit:.1f}{unit}."
+        subject = f"Smart Store Alert: MSP01 sensor {reading} is {value:.1f}{unit}"
+        if token:
+            return self.deliver(f"{subject} [ref:{token}]", self.fan_question_body(state, token), recipient,
+                                about=f"the MSP01 sensor ({reading} {value:.1f}{unit})")
+        return self.deliver(subject, f"{state}\n\nThis message is for information only; there is nothing to answer.\n",
+                            recipient, about=f"the MSP01 sensor ({reading} {value:.1f}{unit})")
 
     # ------------------------------------------------------------------ readings
     def handle_reading(self, fridge_id, temperature, humidity):
@@ -330,6 +377,63 @@ class Monitor:
                     f"Alerte de température : le réfrigérateur {fridge_id} est à {temperature:.1f}C (seuil {threshold:.1f}C). "
                     + (f"Courriel envoyé à {recipient} - en attente d'une réponse OUI ou NON."
                        if sent else "Le courriel d'alerte n'a pas pu être envoyé (vérifiez les réglages SMTP dans .env)."))
+
+    def check_sensor_thresholds(self, fields):
+        """One MSP01 reading: alert on every value that crossed its limit.
+
+        Temperature and humidity behave exactly like a refrigerator - an email asks
+        whether to turn the fan on and YES starts it. Light sends a notice only."""
+        try:
+            limits = db.get_sensor_thresholds()
+        except Exception as error:
+            print(f"[sensor] Could not read the alert limits: {error}")
+            return []
+        fired = []
+        for reading, rule in limits.items():
+            value = fields.get(reading)
+            if not rule["enabled"] or value is None:
+                continue
+            limit = rule["limit"]
+            crossed = value > limit if rule["direction"] == "above" else value < limit
+            if not crossed or self.recent_sensor_alert(reading):
+                continue
+            fired.append(self.raise_sensor_alert(reading, float(value), limit, rule["direction"]))
+        return fired
+
+    def recent_sensor_alert(self, reading):
+        """Cooldown for the sensor. Light keeps its own clock: it writes no alert row."""
+        if reading in SENSOR_ASKS_FAN:
+            return self.recent_alert(0, "sensor", reading)
+        last = self.sensor_notices.get(reading)
+        return last is not None and time.monotonic() - last < self.cooldown
+
+    def raise_sensor_alert(self, reading, value, limit, direction):
+        unit = SENSOR_UNITS[reading]
+        recipient = self.alert_recipient()
+        token = None
+        if reading in SENSOR_ASKS_FAN:
+            token = self.create_alert(0, value, recipient, source="sensor", reading=reading)
+        else:
+            self.sensor_notices[reading] = time.monotonic()
+        sent = self.send_sensor_alert_email(reading, value, limit, direction, token, recipient)
+        side_en, side_fr = ("above", "au-dessus") if direction == "above" else ("below", "en dessous")
+        if token:
+            tail_en = (f"Email sent to {recipient} - waiting for a YES or NO reply." if sent
+                       else "The alert email could not be sent (check .env SMTP settings).")
+            tail_fr = (f"Courriel envoyé à {recipient} - en attente d'une réponse OUI ou NON." if sent
+                       else "Le courriel d'alerte n'a pas pu être envoyé (vérifiez les réglages SMTP dans .env).")
+        else:
+            tail_en = f"Email sent to {recipient}." if sent else "The alert email could not be sent (check .env SMTP settings)."
+            tail_fr = (f"Courriel envoyé à {recipient}." if sent
+                       else "Le courriel d'alerte n'a pas pu être envoyé (vérifiez les réglages SMTP dans .env).")
+        self.add_notification(
+            0,
+            f"Sensor alert: MSP01 {reading} is {value:.1f}{unit}, {side_en} the limit of {limit:.1f}{unit}. {tail_en}",
+            "warning",
+            f"Alerte du capteur : {SENSOR_FR[reading]} du MSP01 à {value:.1f}{unit}, "
+            f"{side_fr} de la limite de {limit:.1f}{unit}. {tail_fr}")
+        return {"reading": reading, "value": value, "limit": limit, "direction": direction,
+                "token": token, "email_sent": sent, "recipient": recipient}
 
     # ----------------------------------------------------------------------- fan
     def fan_payload(self):
@@ -360,15 +464,20 @@ class Monitor:
             if row is None or not just_resolved:
                 return row
             fridge_id, temperature = row["fridge_id"], row["temperature"]
+            label = self.alert_label(row)
+            unit = label["unit"]
             if action == "yes":
                 duty = self.start_fan()
                 self.add_fan_notification(
-                    fridge_id, f"User replied YES ({source}) - fan turned ON at {duty}% (Refrigerator {fridge_id} was {temperature:.1f}C).",
-                    "success", f"Réponse OUI ({source}) - ventilateur allumé à {duty} % (réfrigérateur {fridge_id} : {temperature:.1f}C).")
+                    fridge_id,
+                    f"User replied YES ({source}) - fan turned ON at {duty}% ({label['en']} was {temperature:.1f}{unit}).",
+                    "success",
+                    f"Réponse OUI ({source}) - ventilateur allumé à {duty} % ({label['fr']} : {temperature:.1f}{unit}).")
             else:
                 self.add_notification(
-                    fridge_id, f"User replied NO ({source}) - no action taken for Refrigerator {fridge_id} ({temperature:.1f}C).",
-                    "info", f"Réponse NON ({source}) - aucune action pour le réfrigérateur {fridge_id}.")
+                    fridge_id,
+                    f"User replied NO ({source}) - no action taken for {label['en']} ({temperature:.1f}{unit}).",
+                    "info", f"Réponse NON ({source}) - aucune action pour le {label['fr']}.")
         return row
 
     # ------------------------------------------------------------------ mailbox
@@ -756,4 +865,5 @@ def alert_confirm():
         state, code = "confirm", 200
         session.setdefault("alert_confirmation_csrf", secrets.token_urlsafe(32))
     return render_template("alert_confirmation.html", alert=row, action=action, state=state,
-                           csrf_token=session.get("alert_confirmation_csrf", ""), fan=monitor().fan_payload()), code
+                           label=Monitor.alert_label(row), csrf_token=session.get("alert_confirmation_csrf", ""),
+                           fan=monitor().fan_payload()), code

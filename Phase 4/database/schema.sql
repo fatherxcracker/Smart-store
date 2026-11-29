@@ -159,8 +159,10 @@ CREATE TABLE IF NOT EXISTS fridge_thresholds (
 -- Temperature alert emails and the answer to them (YES = fan on)
 CREATE TABLE IF NOT EXISTS fridge_alerts (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    fridge_id   INTEGER NOT NULL,
-    temperature REAL NOT NULL,
+    fridge_id   INTEGER NOT NULL,     -- 0 for the MSP01 sensor
+    source      TEXT NOT NULL DEFAULT 'fridge',       -- fridge | sensor
+    reading     TEXT NOT NULL DEFAULT 'temperature',  -- which value crossed its limit
+    temperature REAL NOT NULL,        -- the value that crossed it
     token       TEXT NOT NULL UNIQUE,
     recipient   TEXT,                -- who the email went to (only they may answer)
     status      TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'declined')),
@@ -191,3 +193,12 @@ CREATE TABLE IF NOT EXISTS sensor_readings (
     recorded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_sensor_readings ON sensor_readings(sensor, recorded_at);
+
+-- Alert limits for the Minew MSP01 sensor, the same idea as fridge_thresholds.
+-- direction 'above' alerts when the reading rises past the limit, 'below' when it drops under it.
+CREATE TABLE IF NOT EXISTS sensor_thresholds (
+    reading     TEXT PRIMARY KEY,
+    direction   TEXT NOT NULL DEFAULT 'above' CHECK (direction IN ('above', 'below')),
+    limit_value REAL NOT NULL,
+    enabled     INTEGER NOT NULL DEFAULT 1
+);

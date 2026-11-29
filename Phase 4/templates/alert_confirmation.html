@@ -25,7 +25,7 @@
 {% endif %}
 {% if state == 'confirm' %}
     <h1>Confirm your response</h1>
-    <p><span>Refrigerator</span> {{ alert.fridge_id }}: {{ '%.1f'|format(alert.temperature) }} °C</p>
+    <p><span>{{ label.en }}</span>: {{ '%.1f'|format(alert.temperature) }} {{ label.unit }}</p>
     <p><span>Approval expires at</span> {{ alert.expires_at|local_time }}</p>
     {% if action == 'yes' %}
     <p>{{ 'Confirm to simulate turning on the fan.' if fan.hardware_mode == 'mock' else 'Confirm to turn on the fan.' }}</p>

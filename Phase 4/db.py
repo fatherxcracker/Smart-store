@@ -115,6 +115,10 @@ def init_db(seed=True):
     alert_columns = {row["name"] for row in conn.execute("PRAGMA table_info(fridge_alerts)")}
     if "recipient" not in alert_columns:
         conn.execute("ALTER TABLE fridge_alerts ADD COLUMN recipient TEXT")
+    for column, definition in (("source", "TEXT NOT NULL DEFAULT 'fridge'"),
+                               ("reading", "TEXT NOT NULL DEFAULT 'temperature'")):
+        if column not in alert_columns:
+            conn.execute(f"ALTER TABLE fridge_alerts ADD COLUMN {column} {definition}")
     tag_columns = {row["name"] for row in conn.execute("PRAGMA table_info(product_tags)")}
     if "reception_id" not in tag_columns:
         conn.execute("ALTER TABLE product_tags ADD COLUMN reception_id INTEGER REFERENCES receptions(id)")
@@ -847,6 +851,51 @@ def mark_email_sent(purchase_id):
 # Low-stock limits, one per category (Phase 4 inventory report)
 # ---------------------------------------------------------------------------
 DEFAULT_LOW_STOCK = int(os.environ.get("LOW_STOCK_LIMIT", "5"))
+
+
+# Alert limits for the MSP01 sensor. Temperature and humidity ask to turn the fan
+# on, exactly like a refrigerator; light only sends a notice.
+SENSOR_READINGS = ("temperature", "humidity", "light")
+SENSOR_THRESHOLD_DEFAULTS = {
+    "temperature": {"direction": "above", "limit": 25.0, "enabled": 1},
+    "humidity": {"direction": "above", "limit": 70.0, "enabled": 1},
+    "light": {"direction": "below", "limit": 50.0, "enabled": 0},
+}
+
+
+def get_sensor_thresholds():
+    """Every MSP01 limit, falling back to the defaults for readings never set."""
+    limits = {reading: dict(values) for reading, values in SENSOR_THRESHOLD_DEFAULTS.items()}
+    with get_connection() as conn:
+        for row in conn.execute("SELECT reading, direction, limit_value, enabled FROM sensor_thresholds"):
+            if row["reading"] in limits:
+                limits[row["reading"]] = {"direction": row["direction"], "limit": row["limit_value"],
+                                          "enabled": int(row["enabled"])}
+    return limits
+
+
+def set_sensor_threshold(reading, direction, limit, enabled):
+    """Save one MSP01 limit. Raises ValueError on anything the page should not send."""
+    if reading not in SENSOR_READINGS:
+        raise ValueError("Unknown sensor reading.")
+    if direction not in ("above", "below"):
+        raise ValueError("Choose 'above' or 'below'.")
+    try:
+        limit = float(limit)
+    except (TypeError, ValueError):
+        raise ValueError("Enter a number for the limit.")
+    ranges = {"temperature": (-40, 100), "humidity": (0, 100), "light": (0, 200000)}
+    low, high = ranges[reading]
+    if not low <= limit <= high:
+        raise ValueError(f"Enter a limit between {low:g} and {high:g}.")
+    with get_connection() as conn:
+        conn.execute("""INSERT INTO sensor_thresholds (reading, direction, limit_value, enabled)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(reading) DO UPDATE SET direction = excluded.direction,
+                            limit_value = excluded.limit_value, enabled = excluded.enabled""",
+                     (reading, direction, limit, 1 if enabled else 0))
+        conn.commit()
+    return get_sensor_thresholds()[reading]
 
 
 def get_category_thresholds():

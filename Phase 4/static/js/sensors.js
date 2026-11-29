@@ -116,6 +116,55 @@ $("range").addEventListener("change", event => {
     }
     loadHistory();
 });
+// ---------------------------------------------------------------- alert limits
+async function loadLimits() {
+    const box = document.getElementById("sensor-limits");
+    if (!box) return;
+    try {
+        const limits = await (await fetch("/sensors/api/thresholds", { credentials: "same-origin" })).json();
+        for (const row of box.querySelectorAll(".limit-row")) {
+            const rule = limits[row.dataset.reading];
+            if (!rule) continue;
+            row.querySelector("[data-enabled]").checked = !!rule.enabled;
+            row.querySelector("[data-direction]").value = rule.direction;
+            row.querySelector("[data-limit]").value = rule.limit;
+        }
+    } catch (error) { console.error("Limits:", error); }
+    try {
+        const who = await (await fetch("/monitoring/api/alert-recipient", { credentials: "same-origin" })).json();
+        setText("sensorRecipient", who.to || "nobody (set ALERT_RECIPIENT_EMAIL in .env)");
+    } catch (error) { /* the fridge page shows the same thing */ }
+}
+
+async function saveLimit(row) {
+    const fr = document.documentElement.lang === "fr";
+    const body = {
+        reading: row.dataset.reading,
+        direction: row.querySelector("[data-direction]").value,
+        limit: parseFloat(row.querySelector("[data-limit]").value),
+        enabled: row.querySelector("[data-enabled]").checked,
+    };
+    if (Number.isNaN(body.limit)) {
+        setText("limits-message", fr ? "Entrez d'abord une limite." : "Enter a limit first.");
+        return;
+    }
+    const response = await fetch("/sensors/api/thresholds", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (response.ok) {
+        setText("limits-message", fr ? `Limite enregistrée pour : ${body.reading}.` : `Saved the ${body.reading} limit.`);
+    } else {
+        setText("limits-message", result.message || (fr ? "Échec de l'enregistrement." : "Could not save that limit."));
+    }
+}
+
+document.querySelectorAll("#sensor-limits [data-save]").forEach(button => {
+    button.addEventListener("click", () => saveLimit(button.closest(".limit-row")));
+});
+
+loadLimits();
 loadSensor(); loadHistory();
 setInterval(loadSensor, 5000);
 setInterval(loadHistory, 30000);

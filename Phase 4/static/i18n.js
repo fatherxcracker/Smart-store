@@ -87,6 +87,13 @@
         "Overview": "Aperçu", "Store overview": "Aperçu du magasin", "Live monitoring": "Surveillance en direct", "Products & stock": "Produits et stock", "Users": "Utilisateurs",
         "Manage Users": "Gérer les utilisateurs",
         "Notifications": "Notifications", "Log Out": "Déconnexion",
+        "Alert Limits": "Limites d'alerte", "Alert limits": "Limites d'alerte", "Alert me": "M'alerter",
+        "when above": "au-dessus de", "when below": "en dessous de", "notice only": "avis seulement",
+        "Light": "Lumière", "The alert goes to:": "L'alerte est envoyée à :",
+        "The sensor works like the refrigerators: when a reading passes its limit, an email goes to the administrator signed in right now. Reply":
+            "Le capteur fonctionne comme les réfrigérateurs : lorsqu'un relevé dépasse sa limite, un courriel est envoyé à l'administrateur connecté en ce moment. Répondez",
+        "and the fan starts; reply NO and nothing happens. Light only sends a notice, with nothing to answer.":
+            "et le ventilateur démarre ; répondez NON et rien ne se passe. La lumière envoie seulement un avis, sans rien à répondre.",
         "The alert goes to the administrator signed in right now:": "L'alerte est envoyée à l'administrateur connecté en ce moment :",
         "checking…": "vérification…", "All categories": "Toutes les catégories",
         "nobody (set ALERT_RECIPIENT_EMAIL in .env)": "personne (définissez ALERT_RECIPIENT_EMAIL dans .env)",
@@ -228,6 +235,8 @@
 
     // Texts with numbers or names inside: [pattern, replacement]
     var RULES = [
+        [/^One email per reading every (\d+) minutes\.$/, "Un courriel par relevé toutes les $1 minutes."],
+        [/^Saved the (\w+) limit\.$/, "Limite enregistrée pour : $1."],
         [/^when fewer units than the limit remain\. The checkout then sends a low-stock notification\. Default: (\d+) units\.$/, "lorsqu'il reste moins d'unit\u00e9s que le seuil. La caisse envoie alors un avis de stock faible. Par d\u00e9faut : $1 unit\u00e9s."],
         [/^Subtotal (.+) \u00b7 Points discount (.+) \u00b7 GST (.+) \u00b7 QST (.+)$/, "Sous-total $1 \u00b7 Rabais de points $2 \u00b7 TPS $3 \u00b7 TVQ $4"],
         [/^Points used (\d+) \u00b7 Points earned (\d+)$/, "Points utilis\u00e9s $1 \u00b7 Points gagn\u00e9s $2"],

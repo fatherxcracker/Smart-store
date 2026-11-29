@@ -1,5 +1,5 @@
 {% extends 'reports/base.html' %}
-{% set views = {'overview': 'Sensor Overview', 'climate': 'Temperature & Humidity', 'light-motion': 'Light & Motion'} %}
+{% set views = {'overview': 'Sensor Overview', 'climate': 'Temperature & Humidity', 'light-motion': 'Light & Motion', 'limits': 'Alert Limits'} %}
 {% set requested_view = request.args.get('view') %}
 {% set selected_view = requested_view if requested_view in views else 'overview' %}
 {% set ranges = {'1': 'Last hour', '6': 'Last 6 hours', '24': 'Last 24 hours', '168': 'Last 7 days'} %}
@@ -10,6 +10,24 @@
     {% with view_label = 'Sensor pages' %}
         {% include 'reports/_views.html' %}
     {% endwith %}
+<section class="panel"{% if selected_view != 'limits' %} data-off-screen-page{% endif %}>
+<h2>Alert limits</h2>
+<p class="note">The sensor works like the refrigerators: when a reading passes its limit, an email goes to the administrator signed in right now. Reply <strong>YES</strong> and the fan starts; reply NO and nothing happens. Light only sends a notice, with nothing to answer.</p>
+<p class="note">One email per reading every {{ (cooldown_seconds / 60)|round|int }} minutes.</p>
+<p class="note">The alert goes to: <strong id="sensorRecipient">checking…</strong></p>
+<div class="limits sensor-limits" id="sensor-limits">
+{% for reading, unit in (('temperature', '°C'), ('humidity', '%'), ('light', 'lux')) %}
+<div class="limit-row" data-reading="{{ reading }}">
+<span class="limit-name">{{ reading|capitalize }}{% if reading == 'light' %} <span class="pill">notice only</span>{% endif %}</span>
+<label class="inline"><input type="checkbox" data-enabled> Alert me</label>
+<label class="inline"><select data-direction><option value="above">when above</option><option value="below">when below</option></select></label>
+<span class="inline"><input type="number" data-limit step="0.5"> <span class="unit">{{ unit }}</span>
+<button type="button" data-save>Save</button></span>
+</div>
+{% endfor %}
+</div>
+<p class="note" id="limits-message"></p>
+</section>
 {% endblock %}
 
 {% block content %}

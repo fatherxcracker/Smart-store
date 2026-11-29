@@ -3,7 +3,7 @@
 import hmac
 import os
 
-from flask import Blueprint, abort, jsonify, render_template, request, session
+from flask import Blueprint, abort, current_app, jsonify, render_template, request, session
 
 import db
 
@@ -55,6 +55,20 @@ def record_reading(payload, source="api", sensor="msp01"):
         conn.commit()
     finally:
         conn.close()
+    check_thresholds({"temperature": temperature, "humidity": humidity, "light": light})
+
+
+def check_thresholds(values):
+    """Alert on any reading past its limit, the same way a refrigerator does.
+    A problem here must never stop a reading from being stored."""
+    monitor = current_app.extensions.get("monitor") if current_app else None
+    if monitor is None:
+        return []
+    try:
+        return monitor.check_sensor_thresholds(values)
+    except Exception as error:
+        print(f"[sensor] Could not check the alert limits: {error}")
+        return []
 
 
 def latest(sensor="msp01"):
@@ -124,7 +138,9 @@ def no_store(response):
 
 @sensors_bp.get("/")
 def page():
-    return render_template("sensors.html", title="Minew MSP01 sensor", active="sensors", no_refresh=True)
+    cooldown = float(os.environ.get("ALERT_COOLDOWN_SECONDS", "300"))
+    return render_template("sensors.html", title="Minew MSP01 sensor", active="sensors",
+                           no_refresh=True, cooldown_seconds=cooldown)
 
 
 @sensors_bp.get("/api/latest")
@@ -138,6 +154,23 @@ def api_status():
     """How the readings are arriving (Bluetooth scan, simulator, MQTT or API)."""
     from .minew_msp01 import status
     return jsonify(status())
+
+
+@sensors_bp.get("/api/thresholds")
+def api_thresholds():
+    """The MSP01 alert limits shown on the sensor page."""
+    return jsonify(db.get_sensor_thresholds())
+
+
+@sensors_bp.post("/api/thresholds")
+def api_save_threshold():
+    body = request.get_json(silent=True) or {}
+    try:
+        saved = db.set_sensor_threshold(body.get("reading"), body.get("direction"),
+                                        body.get("limit"), bool(body.get("enabled")))
+    except ValueError as error:
+        return jsonify(success=False, message=str(error)), 400
+    return jsonify(success=True, reading=body.get("reading"), threshold=saved)
 
 
 @sensors_bp.get("/api/history")

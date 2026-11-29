@@ -147,6 +147,20 @@ the commanded state, not a measurement of whether the fan is physically spinning
 
 A sensor with no reading for `SENSOR_STALE_SECONDS` is shown as **Offline (stale)**, never as a live value. The MSP01 page also says how the readings are arriving and, for Bluetooth, when the last advertisement was heard.
 
+### MSP01 alert limits
+
+The sensor has limits of its own, working exactly like a refrigerator's. Set them on **MSP01 sensor → Alert limits**: each reading has a limit, a direction (alert when the value goes *above* or *below* it) and an on/off switch.
+
+| Reading | Default | What happens when it is crossed |
+|---|---|---|
+| Temperature | above 25 °C | Email asks whether to turn on the fan; **YES** starts it, NO leaves it off |
+| Humidity | above 70 % | Same email and the same YES / NO reply |
+| Light | below 50 (off by default) | Notice email only - there is nothing to answer, since a fan cannot fix darkness |
+
+The email goes to the administrator signed in right now, the same as a fridge alert, and any administrator may answer. A reading only alerts once every `ALERT_COOLDOWN_SECONDS`, counted per reading, so a sensor hovering at the limit cannot flood the inbox. Answers expire after `ALERT_TOKEN_TTL_SECONDS` like the fridge ones, and the YES/NO link opens the same confirmation page.
+
+Limits live in the `sensor_thresholds` table; the page reads and writes them through `GET` and `POST /sensors/api/thresholds` (administrators only). Sensor alerts are stored in `fridge_alerts` with `source = 'sensor'` and `fridge_id = 0`, so the alert history, the expiry and the email replies are the same code as the refrigerators.
+
 BlueZ sometimes stops delivering advertisements without reporting an error, which used to leave the sensor offline until the app was restarted. The scan now reopens itself after `MSP01_BLE_RESTART_SECONDS` (default 60) of silence, retries adapter errors with a growing delay, and says on the page which of these is happening: no advertisement yet, another Minew sensor advertising but not the one in `MINEW_DEVICE_ADDRESS`, or a Bluetooth error.
 
 ## Demo script (about 10 minutes)
