@@ -5,8 +5,11 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parent        # src/
+PROJECT_DIR = BASE_DIR.parent                    # the phase folder, where .env sits
 # Must run before db.py is imported: db.py reads DATABASE_PATH from the environment.
+# The file next to the README is the normal place; one inside src/ also works.
+load_dotenv(PROJECT_DIR / ".env")
 load_dotenv(BASE_DIR / ".env")
 
 

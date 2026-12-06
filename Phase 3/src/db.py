@@ -22,8 +22,9 @@ from decimal import Decimal, ROUND_HALF_UP
 from werkzeug.security import generate_password_hash, check_password_hash
 from flask import current_app, has_app_context
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATABASE_PATH = os.environ.get("DATABASE_PATH", os.path.join(BASE_DIR, "smartstore.db"))
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))          # src/: the code and the SQL
+PROJECT_DIR = os.path.dirname(BASE_DIR)                       # the phase folder: data and .env
+DATABASE_PATH = os.environ.get("DATABASE_PATH", os.path.join(PROJECT_DIR, "smartstore.db"))
 SCHEMA_PATH = os.path.join(BASE_DIR, "database", "schema.sql")
 SEED_PATH = os.path.join(BASE_DIR, "database", "seed.sql")
 
