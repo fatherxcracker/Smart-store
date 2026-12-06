@@ -285,6 +285,33 @@
             font-size: 12px;
         }
 
+        /* Numbers line up: quantity centred, money right-aligned with even digit
+           widths, so the amounts form a column instead of drifting. */
+        .cart-table th:nth-child(2),
+        .cart-table td:nth-child(2) {
+            text-align: center;
+            width: 90px;
+        }
+
+        .cart-table th:nth-child(3),
+        .cart-table td:nth-child(3),
+        .cart-table th:nth-child(4),
+        .cart-table td:nth-child(4) {
+            text-align: right;
+            width: 110px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .cart-table td:nth-child(4) {
+            font-weight: 700;
+        }
+
+        .cart-table th:nth-child(5),
+        .cart-table td:nth-child(5) {
+            text-align: right;
+            width: 120px;
+        }
+
         /* Styles checkout totals */
         .checkout-totals {
             display: flex;
@@ -404,14 +431,8 @@
 .cart-inline-2 { width: 100% }
 
 @media screen {
-    /* Fill the screen below the fixed 64px top bar so the footer sits at the
-       bottom of the window (min-height 0 left it floating halfway up) */
     .app:has(.checkout-main) {
-        min-height: calc(100dvh - 64px);
-    }
-
-    html.embedded .app:has(.checkout-main) {
-        min-height: 100dvh;
+        min-height: 0;
     }
 
     body .app main.screen-fit.checkout-main {

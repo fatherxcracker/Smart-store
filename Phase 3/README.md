@@ -1,5 +1,10 @@
 # Smart Store — Phase 3: Smart Self-Checkout
 
+> **Where the code lives.** Every phase keeps its code, pages and styles in `src/`;
+> the phase folder itself holds the README, the requirements file, the database and
+> `.env`. `python app.py` from the phase folder still starts everything, as before.
+
+
 A web-based smart store running on the Raspberry Pi: product and inventory management, a self-checkout that reads **all items at once with the CF600 RFID reader** (items are sold only by their RFID tag, never by barcode), simulated payment, loyalty points, receipts emailed automatically, and a bilingual (EN/FR) customer portal.
 
 | Page | URL | Who uses it |
@@ -65,7 +70,7 @@ After the reboot, check it:
 ```bash
 ls /dev/ttyACM* /dev/ttyUSB*    # the reader's CDC serial port, e.g. /dev/ttyACM0 or /dev/ttyUSB0
 cd ~/Smart-store/"Phase 3" && source venv/bin/activate
-python rfid_reader.py           # prints "Reading from /dev/ttyACM0 (CDC mode)" then the EPCs (Ctrl+C to stop)
+python src/rfid_reader.py       # prints "Reading from /dev/ttyACM0 (CDC mode)" then the EPCs (Ctrl+C to stop)
 ```
 
 The app finds the port by itself (`RFID_PORT=auto`). If **no** port shows up, the reader is still in keyboard (HID) mode: set it to CDC (steps above). To force a port, set `RFID_PORT=/dev/ttyACM0` (or `COM5` on Windows) in `.env`.
@@ -97,7 +102,7 @@ The initial seed creates these demo accounts:
 | Administrator | `admin@smartstore.local` | `eUL1b-l0PhnHW9WDo8A6Dw` |
 | Customer | `john@gmail.com` | `123456` |
 
-These publicly documented credentials are for testing only. Do not use them for a network-accessible or real store. The seed runs when the product database is empty; it does not add accounts to an existing populated database or change existing passwords. To grant an existing account administrator access, log in as an admin and use **Make administrator** on that user's page in **User management** (or run `python manage_admin.py email@example.com` from Phase 3; add `--revoke` to remove access).
+These publicly documented credentials are for testing only. Do not use them for a network-accessible or real store. The seed runs when the product database is empty; it does not add accounts to an existing populated database or change existing passwords. To grant an existing account administrator access, log in as an admin and use **Make administrator** on that user's page in **User management** (or run `python src/manage_admin.py email@example.com` from Phase 3; add `--revoke` to remove access).
 
 ---
 
@@ -130,7 +135,7 @@ You can also type or paste EPCs (one per line); the quantity is still counted fr
 
 ### Read EPCs from the terminal (optional)
 
-Stop the app before running `python rfid_reader.py`, because only one program can use the reader at a time. Hold a tag on the reader, copy its EPC, then stop the script, restart the app and paste the EPC into Receive stock.
+Stop the app before running `python src/rfid_reader.py`, because only one program can use the reader at a time. Hold a tag on the reader, copy its EPC, then stop the script, restart the app and paste the EPC into Receive stock.
 
 ### Resetting tags (before a demo or after testing)
 
@@ -269,7 +274,9 @@ See `docs/ER_diagram.png`.
 
 ```
 Phase 3/
-├── app.py                 # Flask app: pages, product management, inventory, accounts, RFID read
+├── app.py                 # one-line launcher (starts src/app.py)
+├── src/
+│   ├── app.py             # Flask app: pages, product management, inventory, accounts, RFID read
 ├── cart.py                # shopping cart API (RFID scan, remove, reset) - EPC only
 ├── checkout.py            # checkout API: membership, simulated payment -> receipts
 ├── rfid_reader.py         # CF600 reader driver, CDC/serial mode (pyserial), port auto-detect + simulation mode
@@ -344,7 +351,7 @@ Phase 3/
 
 | Message | Fix |
 |---|---|
-| "No RFID tags detected" / `(no tags)` | Hold the tags flat on top of the reader. The reader only sees tags within a few cm, so lay the tag flat in the middle of the reader. Stop the app and run `python rfid_reader.py --raw`. If you see `cf 01 00 01 01 12` frames but no EPCs, the reader is working and the tag is out of range. If **nothing at all** comes back, check `RFID_PORT` and unplug/replug the reader. |
+| "No RFID tags detected" / `(no tags)` | Hold the tags flat on top of the reader. The reader only sees tags within a few cm, so lay the tag flat in the middle of the reader. Stop the app and run `python src/rfid_reader.py --raw`. If you see `cf 01 00 01 01 12` frames but no EPCs, the reader is working and the tag is out of range. If **nothing at all** comes back, check `RFID_PORT` and unplug/replug the reader. |
 | "RFID reader not found … CDC mode" | Reader unplugged, or it's in keyboard (HID) mode, which has no serial port. Set it to **CDC** (section 2) and check `ls /dev/ttyACM* /dev/ttyUSB*`. |
 | Red banner "The RFID reader is in keyboard (HID) mode" | The reader is typing tags instead of answering the app. The typed tags were ignored. Set it to **CDC** (section 2). |
 | "No permission to open /dev/tty…" | Run `sudo usermod -aG dialout $USER`, then log out and in. |
@@ -386,7 +393,9 @@ notification log requires administrator access. EN/FR switches save the language
 preference for signed-in customers; an explicit checkout language takes priority.
 
 ```bash
+cd src
 python test_database.py                          # 40 checks of the database, receipts, notifications
 python -m unittest -v test_checkout               # checkout retries, privacy, failures, stock, language, migration
 python test_database.py --email you@gmail.com    # also sends a real receipt email
+cd ..
 ```

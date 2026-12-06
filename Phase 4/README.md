@@ -1,5 +1,10 @@
 # Smart Store - Phase 4 (complete system)
 
+> **Where the code lives.** Every phase keeps its code, pages and styles in `src/`;
+> the phase folder itself holds the README, the requirements file, the database and
+> `.env`. `python app.py` from the phase folder still starts everything, as before.
+
+
 One Flask application on **port 5003** that contains everything built so far:
 
 | Phase | What it contributes | Where it lives |
@@ -62,11 +67,17 @@ Copy-Item .env.example .env
 .\venv\Scripts\python.exe app.py
 ```
 
+Keep the quotes around `"Phase 4"`: without them the space in the folder name
+breaks the command. The Raspberry Pi GPIO package (`lgpio`) is marked Linux-only
+in `requirements.txt`, so Windows skips it; the fan runs in simulation mode here.
+If an older checkout still tries to build it and fails with `swig.exe failed`,
+install `requirements-windows.txt` instead.
+
 Set `RFID_SIMULATE=1` and `MSP01_SIMULATE=1` in `.env` to demo without the reader or the sensor.
 
 ### Repeatable local demo
 
-From `Phase 4`, run `python demo.py` and open `http://127.0.0.1:5007`. The command
+From `Phase 4`, run `python src/demo.py` and open `http://127.0.0.1:5007`. The command
 uses a temporary database, leaves the regular store database alone, and starts
 without real email or hardware services. Stop it with Ctrl+C and run it again
 to restore the same starting stock and sample history.

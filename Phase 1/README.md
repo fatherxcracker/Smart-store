@@ -1,5 +1,10 @@
 # Smart Store — Phase 1
 
+> **Where the code lives.** Every phase keeps its code, pages and styles in `src/`;
+> the phase folder itself holds the README, the requirements file, the database and
+> `.env`. `python app.py` from the phase folder still starts everything, as before.
+
+
 IoT customer-registration system.
 
 - **Frontend:** HTML / CSS / JavaScript (static files, `fetch()` calls to the backend)
@@ -11,7 +16,9 @@ IoT customer-registration system.
 
 ```
 smart-store/
-├── app.py                  # Flask backend: routes, DB, GPIO control
+├── app.py                  # one-line launcher (starts src/app.py)
+├── src/
+│   ├── app.py              # Flask backend: routes, DB, GPIO control
 ├── requirements.txt
 ├── database/
 │   └── smartstore.db       # created automatically on first run

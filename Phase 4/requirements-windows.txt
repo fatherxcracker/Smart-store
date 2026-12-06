@@ -1,3 +1,5 @@
+# Kept for convenience: requirements.txt now installs on Windows as well,
+# because the Raspberry Pi GPIO package is marked Linux-only there.
 Flask==3.0.3
 python-dotenv==1.0.1
 pyserial==3.5

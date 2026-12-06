@@ -1,5 +1,10 @@
 # Smart Store — Phase 2
 
+> **Where the code lives.** Every phase keeps its code, pages and styles in `src/`;
+> the phase folder itself holds the README, the requirements file, the database and
+> `.env`. `python app.py` from the phase folder still starts everything, as before.
+
+
 IoT fridge-monitoring dashboard.
 
 - **Sensors:** 2x DHT11 (temperature + humidity), each wired to its own ESP32
@@ -13,7 +18,9 @@ IoT fridge-monitoring dashboard.
 
 ```
 Phase 2/
-├── app.py                  # Flask backend: MQTT subscriber, alert email, fan control, dashboard API
+├── app.py                  # one-line launcher (starts src/app.py)
+├── src/
+│   ├── app.py              # Flask backend: MQTT subscriber, alert email, fan control, dashboard API
 ├── motor_control.py        # DC motor (fan) GPIO control, with a mock mode for laptop testing
 ├── requirements.txt
 ├── .env.example             # copy to .env and fill in real values (never commit .env)
