@@ -45,16 +45,22 @@ This mirrors the "Data capture → Data communication → Data presentation" flo
 
 You don't need the Raspberry Pi to build and test the website. The code detects whether real GPIO hardware is present — if not, it automatically switches to a "mock" mode that just prints `[mock-hardware] BLUE LED -> ON` to the terminal instead of crashing. This means your whole group can develop on their own laptops.
 
+**macOS / Linux / Raspberry Pi**
+
 ```bash
-# 1. Create and activate a virtual environment (recommended)
 python3 -m venv venv
-source venv/bin/activate        # Windows: venv\Scripts\activate
-
-# 2. Install dependencies
+source venv/bin/activate
 pip install -r requirements.txt
-
-# 3. Run the app
 python app.py
+```
+
+**Windows** (Command Prompt, from the `Phase 1` folder). Calling the virtual
+environment's own python avoids "pip is not recognized" entirely:
+
+```bat
+py -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe app.py
 ```
 
 Open **http://localhost:5000** in your browser. Submit the form — you'll see the notification appear and, in the terminal, lines like:
